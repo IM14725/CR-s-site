@@ -28,10 +28,14 @@
         align-items: end;  
         flex-wrap: wrap;            
   }  
-  .bookBtn {
+  .bookBtn,
+  .timeContainer > form {
     width: 100%;
     margin-top: 20px;
-  } 
+  }
+  .timeContainer > form .bookBtn {
+    margin-top: 0;
+  }
   .venueContainer  {
     width: 90%;
   }  

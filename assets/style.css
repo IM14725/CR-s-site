@@ -153,6 +153,13 @@ h1 {
     cursor: pointer;
 
 }
+/* A button inside a form (Cancel Booking): size the form like the button, fill it with the button */
+.timeContainer > form {
+    width: 30%;
+}
+.timeContainer > form .bookBtn {
+    width: 100%;
+}
 button i {
     color: white;
     margin-right: 5px;
@@ -377,22 +384,26 @@ hr {
     font-size: 3rem;
 }
 
-.alter {
-    padding: 10px;
+.alert,
+.errorMessage {
+    padding: 10px 14px;
     border-radius: 12px;
     margin: 10px auto;
     width: fit-content;
     max-width: 90%;
 }
 
-.alter-success {
-    background-color: rgba(6, 242, 6, 0.596);
-    color: green;
+.alert-success {
+    background-color: #e3f6e5;
+    border: 1px solid #8fd19e;
+    color: #1e6b2b;
 }
 
-.alter-error {
-    background-color: rgba(255, 0, 0, 0.596);
-    color: red;
+.alert-error,
+.errorMessage {
+    background-color: #fdecea;
+    border: 1px solid #f1a9a5;
+    color: #a12622;
 }
 
 .logoutForm {
