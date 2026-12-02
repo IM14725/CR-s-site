@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 date_default_timezone_set('Africa/Dar_es_Salaam');
 
-const REG_PATTERN = '#^NIT/[A-Z]{2,6}/\d{4}/\d{1,6}$#';
+const REG_PATTERN = '#^NIT/[A-Z]{2,8}/\d{4}/\d{1,6}$#';
 
 const ROLE_LABELS = [
     'admin'    => 'Admin',
