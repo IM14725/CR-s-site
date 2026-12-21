@@ -6,10 +6,59 @@ $user = require_any_user();          // CRs, Ministry and Admin can all use this
 
 const REASONS = ['Class cancelled', 'Lecturer absent', 'Class rescheduled', 'Venue not in use'];
 const TIME_PATTERN = '/^([01]\d|2[0-3]):[0-5]\d$/';
+const DAYS_AHEAD = 6;        // the week strip: today plus the next 6 days
+const KEEP_DAYS_AFTER = 2;   // a report is deleted 2 days after its day has passed
+
+// Dates come from PHP (Africa/Dar_es_Salaam), not MySQL, so both always agree on "today".
+$today = date('Y-m-d');
+$now   = date('H:i');
+$week  = [];
+for ($i = 0; $i <= DAYS_AHEAD; $i++) {
+    $week[] = date('Y-m-d', strtotime("$today +$i day"));
+}
+$lastDay = end($week);
+
+/** The requested day if it is in this week, otherwise today. */
+function pick_day(mixed $value, array $week): string
+{
+    return is_string($value) && in_array($value, $week, true) ? $value : $week[0];
+}
+
+/** "Today", "Tomorrow" or "Wed 23 Dec". */
+function day_label(string $date, string $today): string
+{
+    $diff = (int)round((strtotime($date) - strtotime($today)) / 86400);
+    return match ($diff) {
+        0       => 'Today',
+        1       => 'Tomorrow',
+        default => date('D j M', strtotime($date)),
+    };
+}
+
+/** "today", "tomorrow" or "on Wed 23 Dec", for sentences. */
+function day_phrase(string $date, string $today): string
+{
+    $label = day_label($date, $today);
+    return in_array($label, ['Today', 'Tomorrow'], true) ? strtolower($label) : "on $label";
+}
+
+/** Go back to the board on the given day (Post/Redirect/Get). */
+function back_to(string $day): never
+{
+    header('Location: index.php?day=' . urlencode($day));
+    exit;
+}
+
+// Clean up: reports whose day passed more than KEEP_DAYS_AFTER days ago (bookings go with them).
+db()->prepare('DELETE FROM reports WHERE report_date < ?')
+    ->execute([date('Y-m-d', strtotime("$today -" . KEEP_DAYS_AFTER . ' day'))]);
+
+// The day being viewed. Forms post back to this same URL, so actions keep it too.
+$day = pick_day($_GET['day'] ?? null, $week);
 
 $me = $user['id'];
 $errors = [];
-$old = ['venue' => '', 'startTime' => '', 'endTime' => '', 'reason' => REASONS[0]];
+$old = ['venue' => '', 'reportDate' => $day, 'startTime' => '', 'endTime' => '', 'reason' => REASONS[0]];
 $showForm = false;
 
 // ---------- Handle POST actions ----------
@@ -20,8 +69,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // ----- Report a free venue -----
     if ($action === 'report') {
         $old = [
-            'venue'     => preg_replace('/\s+/', ' ', trim((string)($_POST['venue'] ?? ''))),
-            'startTime' => (string)($_POST['startTime'] ?? ''),
+            'venue'      => preg_replace('/\s+/', ' ', trim((string)($_POST['venue'] ?? ''))),
+            'reportDate' => (string)($_POST['report_date'] ?? ''),
+            'startTime'  => (string)($_POST['startTime'] ?? ''),
             'endTime'   => (string)($_POST['endTime'] ?? ''),
             'reason'    => (string)($_POST['reason'] ?? ''),
         ];
@@ -29,24 +79,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!is_official_venue($old['venue'])) {
             $errors[] = 'Choose a venue from the list. Start typing, e.g. "B 15" or "Auto Lab".';
         }
+        $validDay = in_array($old['reportDate'], $week, true);
+        if (!$validDay) {
+            $errors[] = 'Choose a day from today to ' . date('D j M', strtotime($lastDay)) . '.';
+        }
         $validTimes = preg_match(TIME_PATTERN, $old['startTime']) && preg_match(TIME_PATTERN, $old['endTime']);
         if (!$validTimes) {
             $errors[] = 'Enter a valid start and end time.';
         } elseif ($old['endTime'] <= $old['startTime']) {
             $errors[] = 'End time must be after start time.';
-        } elseif ($old['endTime'] <= date('H:i')) {
-            $errors[] = 'This time slot has already ended.';
+        } elseif ($old['reportDate'] === $today && $old['endTime'] <= $now) {
+            $errors[] = 'This time slot has already ended today.';
         }
         if (!in_array($old['reason'], REASONS, true)) {
             $errors[] = 'Choose a valid reason.';
         }
 
         if (!$errors) {
-            db()->prepare('INSERT INTO reports (cr_id, venue, start_time, end_time, reason) VALUES (?, ?, ?, ?, ?)')
-                ->execute([$me, $old['venue'], $old['startTime'], $old['endTime'], $old['reason']]);
-            $_SESSION['flash'] = ['type' => 'success', 'text' => "{$old['venue']} reported as free."];
-            header('Location: index.php');
-            exit;
+            db()->prepare('INSERT INTO reports (cr_id, venue, report_date, start_time, end_time, reason) VALUES (?, ?, ?, ?, ?, ?)')
+                ->execute([$me, $old['venue'], $old['reportDate'], $old['startTime'], $old['endTime'], $old['reason']]);
+            $_SESSION['flash'] = ['type' => 'success', 'text' => "{$old['venue']} reported as free " . day_phrase($old['reportDate'], $today) . '.'];
+            back_to($old['reportDate']);
+        }
+        if (!$validDay) {
+            $old['reportDate'] = $day;
         }
         $showForm = true;
     }
@@ -55,18 +111,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'book') {
         $reportId = (string)($_POST['report_id'] ?? '');
 
-        // Only today's reports that haven't expired can be booked.
-        $stmt = db()->prepare('SELECT venue FROM reports
-                               WHERE id = ? AND DATE(created_at) = CURDATE() AND end_time > CURTIME()');
-        $stmt->execute([$reportId]);
-        $venue = $stmt->fetchColumn();
+        // Only reports in this week's strip whose time hasn't ended can be booked.
+        $stmt = db()->prepare('SELECT venue, report_date FROM reports
+                               WHERE id = ? AND report_date BETWEEN ? AND ?
+                                 AND (report_date > ? OR end_time > ?)');
+        $stmt->execute([$reportId, $today, $lastDay, $today, $now]);
+        $report = $stmt->fetch();
+        $venue = $report['venue'] ?? null;
 
-        if ($venue === false) {
+        if ($report === false) {
             $_SESSION['flash'] = ['type' => 'error', 'text' => 'That venue is no longer available.'];
         } else {
             try {
                 db()->prepare('INSERT INTO bookings (cr_id, report_id) VALUES (?, ?)')->execute([$me, $reportId]);
-                $_SESSION['flash'] = ['type' => 'success', 'text' => "You booked $venue."];
+                $_SESSION['flash'] = ['type' => 'success', 'text' => "You booked $venue " . day_phrase($report['report_date'], $today) . '.'];
             } catch (PDOException $e) {
                 // UNIQUE(report_id): someone else booked it first.
                 if (($e->errorInfo[1] ?? null) !== 1062) {
@@ -75,8 +133,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['flash'] = ['type' => 'error', 'text' => "Sorry, $venue was just booked by another CR."];
             }
         }
-        header('Location: index.php');
-        exit;
+        back_to($day);
     }
 
     // ----- Cancel my booking -----
@@ -86,8 +143,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['flash'] = $stmt->rowCount() === 1
             ? ['type' => 'success', 'text' => 'Booking cancelled. The venue is available again.']
             : ['type' => 'error',   'text' => 'Booking not found.'];
-        header('Location: index.php');
-        exit;
+        back_to($day);
     }
 
     // ----- Remove my own report -----
@@ -97,8 +153,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['flash'] = $stmt->rowCount() === 1
             ? ['type' => 'success', 'text' => 'Report removed.']
             : ['type' => 'error',   'text' => 'Report not found.'];
-        header('Location: index.php');
-        exit;
+        back_to($day);
     }
 }
 
@@ -106,8 +161,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $flash = $_SESSION['flash'] ?? null;
 unset($_SESSION['flash']);
 
-// Today's venues that haven't expired, with who booked them (if anyone).
-$venues = db()->query('
+// Free venues per day for the week strip (not booked, time not over).
+$stmt = db()->prepare('
+    SELECT r.report_date, COUNT(*) AS free
+    FROM reports r
+    LEFT JOIN bookings b ON b.report_id = r.id
+    WHERE r.report_date BETWEEN ? AND ? AND (r.report_date > ? OR r.end_time > ?) AND b.id IS NULL
+    GROUP BY r.report_date
+');
+$stmt->execute([$today, $lastDay, $today, $now]);
+$freeCount = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+
+// The chosen day's venues that haven't ended, with who booked them (if anyone).
+$stmt = db()->prepare('
     SELECT r.id, r.cr_id, r.venue, r.start_time, r.end_time, r.reason,
            reporter.full_name AS reported_by,
            b.cr_id            AS booked_by_id,
@@ -119,9 +185,11 @@ $venues = db()->query('
     JOIN users reporter      ON reporter.id = r.cr_id
     LEFT JOIN bookings b     ON b.report_id = r.id
     LEFT JOIN users booker   ON booker.id = b.cr_id
-    WHERE DATE(r.created_at) = CURDATE() AND r.end_time > CURTIME()
+    WHERE r.report_date = ? AND (r.report_date > ? OR r.end_time > ?)
     ORDER BY (b.id IS NOT NULL), r.start_time
-')->fetchAll();
+');
+$stmt->execute([$day, $today, $now]);
+$venues = $stmt->fetchAll();
 
 /** "Level 8, stream A" for CRs/Ministry, or "Admin" for accounts without a level. */
 function member_info(?string $role, ?string $level, ?string $stream): string
@@ -147,7 +215,7 @@ function show_time(string $time): string
     <link rel="stylesheet" href="assets/responsive.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css" />
 </head>
-<body>
+<body class="venuePage">
     <header>
         <div class="profile">
             <img src="assets/image/nit.jpeg" alt="NIT logo">
@@ -192,18 +260,33 @@ function show_time(string $time): string
         <p class="alert alert-<?= e($flash['type']) ?>" role="alert"><?= e($flash['text']) ?></p>
     <?php endif; ?>
 
-    <section class="container">
+    <section class="container venueBoard">
         <div class="upperContainer">
             <h2>Available Venue</h2>
 
+            <nav class="weekStrip" aria-label="Choose a day">
+                <?php foreach ($week as $d): ?>
+                    <?php $free = (int)($freeCount[$d] ?? 0); ?>
+                    <a href="?day=<?= e($d) ?>" class="dayTab <?= $d === $day ? 'active' : '' ?>"
+                       <?= $d === $day ? 'aria-current="date"' : '' ?>
+                       title="<?= e(date('l j F', strtotime($d))) ?>: <?= $free ?> free">
+                        <small><?= e($d === $today ? 'Today' : date('D', strtotime($d))) ?></small>
+                        <strong><?= e(date('j', strtotime($d))) ?></strong>
+                        <small class="freeCount <?= $free ? 'hasFree' : '' ?>"><?= $free ?> free</small>
+                    </a>
+                <?php endforeach; ?>
+            </nav>
+            <p class="dayHeading"><?= e(date('l, j F Y', strtotime($day))) ?></p>
+
             <?php if (!$venues): ?>
                 <h2 class="notFound"><i class="fa-regular fa-face-sad-tear"></i></h2>
-                <h2 class="notFound">No free venues reported right now.</h2>
+                <h2 class="notFound">No free venues reported <?= e(day_phrase($day, $today)) ?>.</h2>
             <?php endif; ?>
 
             <?php foreach ($venues as $v): ?>
                 <?php $booked = $v['booked_by_id'] !== null; ?>
-                <div class="venueContainer <?= $booked ? 'booked' : '' ?>" data-report-id="<?= e($v['id']) ?>">
+                <div class="venueContainer <?= $booked ? 'booked' : '' ?>" data-report-id="<?= e($v['id']) ?>"
+                     data-day="<?= e(day_label($day, $today)) ?>">
                     <p><span>Venue: </span><span class="venue"><?= e($v['venue']) ?></span></p>
                     <p><span>Status: </span>
                         <span class="status">
@@ -283,6 +366,21 @@ function show_time(string $time): string
                        role="combobox" aria-autocomplete="list" aria-controls="venueSuggestions" aria-expanded="false">
                 <ul id="venueSuggestions" class="venueSuggestions" role="listbox" hidden></ul>
             </div>
+
+            <fieldset class="formInput">
+                <legend>Day:</legend>
+                <div class="weekStrip pickDay">
+                    <?php foreach ($week as $d): ?>
+                        <label class="dayTab" title="<?= e(date('l j F', strtotime($d))) ?>">
+                            <input type="radio" name="report_date" value="<?= e($d) ?>" required
+                                   <?= $old['reportDate'] === $d ? 'checked' : '' ?>>
+                            <small><?= e($d === $today ? 'Today' : date('D', strtotime($d))) ?></small>
+                            <strong><?= e(date('j', strtotime($d))) ?></strong>
+                            <small><?= e(date('M', strtotime($d))) ?></small>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
+            </fieldset>
 
             <div class="setTimeContainer">
                 <div class="setTime">

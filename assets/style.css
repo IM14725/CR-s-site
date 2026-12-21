@@ -119,15 +119,19 @@ h1 {
     display: flex;
     justify-content: space-between;
     align-items: end;
+    flex-wrap: wrap;      /* if the card is too narrow, the button moves to its own row */
+    gap: 8px;
 }
 .time {
+    flex-shrink: 0;
+    white-space: nowrap;
     display: flex;
     gap: 10px;
     align-items: center;
     justify-content: center;
     box-shadow: 0 0 5px rgba(0, 0, 0, 0.3);
     border-radius: 12px;
-    padding: 10px;
+    padding: 10px 8px;
 }
 .timeInfo {
     border-left: 1px solid #1b66b1;
@@ -153,12 +157,16 @@ h1 {
     cursor: pointer;
 
 }
-/* A button inside a form (Cancel Booking): size the form like the button, fill it with the button */
+/* A button inside a form (Cancel Booking): at least as wide as Book Now, and wider if its label needs it */
 .timeContainer > form {
-    width: 30%;
+    width: auto;
+    min-width: 30%;
+    margin-left: auto;    /* stays on the right, also when it wraps */
 }
 .timeContainer > form .bookBtn {
     width: 100%;
+    white-space: nowrap;
+    padding: 10px 14px;
 }
 button i {
     color: white;
@@ -284,6 +292,18 @@ footer {
     text-align: center;
     padding: 10px;
     margin-top: 50px;
+}
+/* Venue page: keep the footer at the bottom of the screen when there is little content */
+.venuePage {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+.venuePage footer {
+    margin-top: auto;
+}
+.venuePage .venueBoard {
+    margin-bottom: 50px;   /* the space the footer's own margin gave before */
 }
 footer small, footer small span {
     color: white;
@@ -468,4 +488,87 @@ hr {
 
 .actionBtn { 
     text-decoration: none; 
+}
+/* ---------- Week strip (venue board tabs and report form day picker) ---------- */
+.weekStrip {
+    display: flex;
+    gap: 8px;
+    width: 80%;
+    margin-top: 20px;
+    overflow-x: auto;
+    padding: 4px;
+}
+.pickDay {
+    width: 100%;
+    margin-top: 0;
+}
+.dayTab {
+    flex: 1 1 0;
+    min-width: 48px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 8px 4px;
+    border: 1px solid #1b66b1;
+    border-radius: 12px;
+    background-color: white;
+    text-decoration: none;
+    cursor: pointer;
+    position: relative;
+}
+.dayTab strong {
+    font-size: 1.3rem;
+    color: #1b66b1;
+}
+.dayTab small {
+    font-size: 0.75rem;
+}
+.dayTab .freeCount {
+    color: #888;
+}
+.dayTab .freeCount.hasFree {
+    color: #1e6b2b;
+    font-weight: 600;
+}
+.dayTab:hover {
+    background-color: #e8f1fb;
+}
+.dayTab.active,
+.dayTab:has(input:checked) {
+    background-color: #1b66b1;
+}
+.dayTab.active *,
+.dayTab.active .freeCount.hasFree,
+.dayTab:has(input:checked) * {
+    color: white;
+}
+.dayTab input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+.dayTab:focus-visible,
+.dayTab:has(input:focus-visible) {
+    outline: 2px solid #1b66b1;
+    outline-offset: 2px;
+}
+fieldset.formInput {
+    border: none;
+    min-width: 0;   /* let the day picker shrink inside the form */
+}
+.pickDay .dayTab {
+    min-width: 40px;
+}
+fieldset.formInput legend {
+    font-weight: 600;
+    color: #1b66b1;
+    margin-bottom: 5px;
+}
+.dayHeading {
+    width: 80%;
+    margin-top: 15px;
+    margin-bottom: 10px;
+    font-weight: 600;
+    color: #1b66b1;
 }

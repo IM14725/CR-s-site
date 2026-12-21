@@ -32,7 +32,7 @@ if (confirmContainer) {
         btn.addEventListener("click", event => {
             const card = event.target.closest(".venueContainer");
 
-            confirmInput.value = card.querySelector(".venue").textContent.trim();
+            confirmInput.value = `${card.querySelector(".venue").textContent.trim()} · ${card.dataset.day}`;
             confirmReportId.value = card.dataset.reportId;
             confirmContainer.classList.remove("displayNone");
         });

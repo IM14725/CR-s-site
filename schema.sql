@@ -20,11 +20,12 @@ CREATE TABLE reports (
   id          CHAR(36)     NOT NULL DEFAULT (UUID()) PRIMARY KEY,
   cr_id       CHAR(36)     NOT NULL,      -- the user who reported (any role)
   venue       VARCHAR(50)  NOT NULL,
+  report_date DATE         NOT NULL,      -- the day the venue is free (today .. 6 days ahead)
   start_time  TIME         NOT NULL,
   end_time    TIME         NOT NULL,
   reason      VARCHAR(100) NOT NULL,
   created_at  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_reports_created_at (created_at),   -- the venue board lists today's reports
+  INDEX idx_reports_date (report_date),        -- the venue board lists one day at a time
   CONSTRAINT fk_reports_user FOREIGN KEY (cr_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

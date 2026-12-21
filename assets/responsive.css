@@ -38,6 +38,19 @@
   }
   .venueContainer  {
     width: 90%;
+  }
+  .weekStrip, .dayHeading {
+    width: 95%;
+  }
+  .weekStrip {
+    gap: 5px;
+  }
+  .dayTab {
+    min-width: 42px;
+  }
+  .dayTab .freeCount {
+    font-size: 0.62rem;
+    white-space: nowrap;
   }  
   .icon i {
     font-size: 18px;
