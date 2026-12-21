@@ -1,3 +1,10 @@
+/* Tablets and narrow windows: give the venue board more room */
+@media (max-width: 1000px) {
+    .upperContainer {
+        width: 90%;
+    }
+}
+
 @media (max-width: 700px) {
     h1 {                   
         font-size: 18px;   

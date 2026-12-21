@@ -6,7 +6,8 @@ $user = require_any_user();          // CRs, Ministry and Admin can all use this
 
 const REASONS = ['Class cancelled', 'Lecturer absent', 'Class rescheduled', 'Venue not in use'];
 const TIME_PATTERN = '/^([01]\d|2[0-3]):[0-5]\d$/';
-const DAYS_AHEAD = 6;        // the week strip: today plus the next 6 days
+const DAYS_AHEAD = 6;        // the week strip: today plus the next 6 days...
+const CLOSED_WEEKDAY = 0;    // ...without Sunday (date('w') = 0), so it shows 6 days
 const KEEP_DAYS_AFTER = 2;   // a report is deleted 2 days after its day has passed
 
 // Dates come from PHP (Africa/Dar_es_Salaam), not MySQL, so both always agree on "today".
@@ -14,7 +15,10 @@ $today = date('Y-m-d');
 $now   = date('H:i');
 $week  = [];
 for ($i = 0; $i <= DAYS_AHEAD; $i++) {
-    $week[] = date('Y-m-d', strtotime("$today +$i day"));
+    $date = strtotime("$today +$i day");
+    if ((int)date('w', $date) !== CLOSED_WEEKDAY) {
+        $week[] = date('Y-m-d', $date);
+    }
 }
 $lastDay = end($week);
 
@@ -81,7 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $validDay = in_array($old['reportDate'], $week, true);
         if (!$validDay) {
-            $errors[] = 'Choose a day from today to ' . date('D j M', strtotime($lastDay)) . '.';
+            $errors[] = 'Choose one of the days shown. Sundays are not available.';
         }
         $validTimes = preg_match(TIME_PATTERN, $old['startTime']) && preg_match(TIME_PATTERN, $old['endTime']);
         if (!$validTimes) {
@@ -117,6 +121,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                  AND (report_date > ? OR end_time > ?)');
         $stmt->execute([$reportId, $today, $lastDay, $today, $now]);
         $report = $stmt->fetch();
+        if ($report !== false && !in_array($report['report_date'], $week, true)) {
+            $report = false;   // a Sunday report made before Sundays were removed
+        }
         $venue = $report['venue'] ?? null;
 
         if ($report === false) {
